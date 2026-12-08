@@ -1,12 +1,14 @@
-"""One-off: provision the PUBLIC demo tenant on prod (slug demo-co). Additive, scoped to demo-co.
-Run: cat seed_public_demo.py | ssh contabo-wizcrm 'docker exec -i -w /app -e DEMO_PW=... wizflow-api python -'
+"""Provision (or, with DEMO_RESET=1, wipe and re-provision) the PUBLIC demo tenant (slug demo-co).
+Touches only demo-co. Nightly on prod via host cron:
+  docker exec -w /app -e DEMO_RESET=1 wizflow-api python -m scripts.seed_public_demo
 """
 import os
 import secrets
 import sys
 
 sys.path.insert(0, "/app")
-from sqlalchemy import select
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from sqlalchemy import delete, select
 
 from app.core.security import hash_password
 from app.db import models as m
@@ -20,16 +22,25 @@ notifications.send_email_notification = lambda *a, **k: None
 
 import scripts.seed as seed
 
-PUBLIC_PW = os.environ["DEMO_PW"]
+# Deliberately public: shown on the WIZAG Demo Centre card.
+PUBLIC_PW = os.environ.get("DEMO_PW", "WizFlowDemo#2026")
+DEMO_SETTINGS = {"email_disabled": True, "demo_locked": True}
 seed.COMPANY_NAME = "Demo Company Ltd"
 from sqlalchemy import event
 
 
 @event.listens_for(m.Company, "init")
 def _demo_settings(target, args, kwargs):
-    kwargs.setdefault("settings", {"email_disabled": True})
+    kwargs.setdefault("settings", dict(DEMO_SETTINGS))
 
 db = SessionLocal()
+if os.environ.get("DEMO_RESET") == "1":
+    old = db.scalar(select(m.Company).where(m.Company.slug == "demo-co"))
+    # Only ever wipe the flagged demo tenant; every company FK cascades.
+    if old:
+        assert (old.settings or {}).get("email_disabled") is True, "demo-co is not flagged as the demo tenant"
+        db.execute(delete(m.Company).where(m.Company.id == old.id))
+        db.commit()
 assert not db.scalar(select(m.User).where(m.User.email.like("%@demo.wizflow.biz"))), "demo users already exist"
 assert not db.scalar(select(m.Company).where(m.Company.slug == "demo-co")), "demo-co already exists"
 db.close()
@@ -56,7 +67,7 @@ PUBLIC = ("admin@demo.wizflow.biz", "originator@demo.wizflow.biz")
 
 db = SessionLocal()
 co = db.scalar(select(m.Company).where(m.Company.slug == "demo-co"))
-co.settings = {**(co.settings or {}), "email_disabled": True}
+co.settings = {**(co.settings or {}), **DEMO_SETTINGS}
 gov = db.scalar(select(m.AiGovernance).where(m.AiGovernance.company_id == co.id))
 if not gov:
     db.add(m.AiGovernance(company_id=co.id, ai_enabled=False))

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.core.cookies import REFRESH_COOKIE, clear_auth_cookies, set_auth_cookies
-from app.core.deps import CurrentUser, get_current_user
+from app.core.deps import CurrentUser, forbid_if_demo, get_current_user, is_demo_locked
 from app.core.security import (
     REFRESH_TYPE,
     create_access_token,
@@ -77,7 +77,8 @@ def login(
 
     # Per-account lockout (complements the IP rate limiter): too many recent failures
     # for this email → refuse for the cooldown window, without revealing if it exists.
-    if recent_failed_logins(db, email, within_minutes=settings.login_lockout_minutes) >= settings.login_lockout_threshold:
+    # The public demo login is shared, so lockout would let one visitor block everyone.
+    if recent_failed_logins(db, email, within_minutes=settings.login_lockout_minutes) >= settings.login_lockout_threshold and not is_demo_locked(db, db.scalar(select(User.company_id).where(User.email == email))):
         log_security_event(db, action="auth.login_locked", detail={"email": email}, ip_address=_client_ip(request))
         db.commit()
         raise HTTPException(
@@ -145,6 +146,7 @@ def logout_all(
     db: Session = Depends(get_db),
 ) -> None:
     """Sign out everywhere: bump the token version so all outstanding tokens are rejected."""
+    forbid_if_demo(db, user.company_id)
     db_user = db.get(User, user.id)
     if db_user:
         db_user.token_version = (db_user.token_version or 0) + 1
@@ -222,6 +224,7 @@ def two_factor_status(user: CurrentUser = Depends(get_current_user), db: Session
 
 @router.post("/2fa/setup", response_model=TwoFactorSetupOut)
 def two_factor_setup(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> TwoFactorSetupOut:
+    forbid_if_demo(db, user.company_id)
     db_user = db.get(User, user.id)
     if not db_user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -235,6 +238,7 @@ def two_factor_setup(user: CurrentUser = Depends(get_current_user), db: Session 
 
 @router.post("/2fa/enable", response_model=TwoFactorStatusOut)
 def two_factor_enable(body: TwoFactorCode, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> TwoFactorStatusOut:
+    forbid_if_demo(db, user.company_id)
     db_user = db.get(User, user.id)
     if not db_user or not db_user.totp_secret:
         raise HTTPException(status_code=400, detail="Start setup first")
@@ -248,6 +252,7 @@ def two_factor_enable(body: TwoFactorCode, user: CurrentUser = Depends(get_curre
 
 @router.post("/2fa/disable", response_model=TwoFactorStatusOut)
 def two_factor_disable(body: TwoFactorCode, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> TwoFactorStatusOut:
+    forbid_if_demo(db, user.company_id)
     db_user = db.get(User, user.id)
     if not db_user or not db_user.totp_enabled:
         return TwoFactorStatusOut(enabled=False)
@@ -268,6 +273,7 @@ def change_password(
     db: Session = Depends(get_db),
 ) -> MessageResponse:
     """Authenticated self-service password change — requires the current password."""
+    forbid_if_demo(db, user.company_id)
     db_user = db.get(User, user.id)
     if not db_user or not verify_password(body.current_password, db_user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")

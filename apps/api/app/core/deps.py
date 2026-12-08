@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import Cookie, Depends, HTTPException, Header, status
+from fastapi import Cookie, Depends, HTTPException, Header, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy import select
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core import permissions as perms
 from app.core.cookies import ACCESS_COOKIE
 from app.core.security import ACCESS_TYPE, decode_token
-from app.db.models import ApiKey, User, UserRole
+from app.db.models import ApiKey, Company, User, UserRole
 from app.db.session import get_db
 from app.services.api_keys import has_scope, resolve_api_key
 
@@ -100,12 +100,30 @@ def require_roles(*allowed: str):
     return checker
 
 
+def is_demo_locked(db: Session, company_id: UUID | None) -> bool:
+    company = db.get(Company, company_id) if company_id else None
+    return bool(company and (company.settings or {}).get("demo_locked"))
+
+
+def forbid_if_demo(db: Session, company_id: UUID | None) -> None:
+    """Public demo tenant: shared logins, so account/admin changes would let one visitor lock out the rest."""
+    if is_demo_locked(db, company_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Disabled in the public demo")
+
+
+DEMO_LOCKED_PERMISSIONS = frozenset({perms.USERS_MANAGE, perms.INTEGRATIONS_MANAGE})
+
+
 def require_permission(permission: str):
     """Gate a route on an RBAC permission (works for built-in and custom roles)."""
 
-    def checker(user: CurrentUser = Depends(require_company)) -> CurrentUser:
+    def checker(
+        request: Request, user: CurrentUser = Depends(require_company), db: Session = Depends(get_db)
+    ) -> CurrentUser:
         if permission not in user.permissions:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+        if permission in DEMO_LOCKED_PERMISSIONS and request.method != "GET":
+            forbid_if_demo(db, user.company_id)
         return user
 
     return checker
