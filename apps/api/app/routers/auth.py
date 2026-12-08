@@ -3,7 +3,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from jose import JWTError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -132,6 +133,34 @@ def login(
         refresh_token=refresh,
         expires_in=settings.jwt_expire_minutes * 60,
     )
+
+
+# Fixed allow-list: the URL only picks a key, never an email or company.
+DEMO_LOGINS = {"originator": "originator@demo.wizflow.biz", "admin": "admin@demo.wizflow.biz"}
+
+
+@router.get("/demo")
+def demo_login(request: Request, as_: str = Query("originator", alias="as"), db: Session = Depends(get_db)) -> RedirectResponse:
+    """One-click sign-in to the public demo tenant (Demo Centre link)."""
+    email = DEMO_LOGINS.get(as_)
+    user = email and db.scalar(
+        select(User)
+        .join(Company, Company.id == User.company_id)
+        .where(User.email == email, User.is_active.is_(True), Company.slug == "demo-co")
+        .options(joinedload(User.user_roles).joinedload(UserRole.role))
+    )
+    flags = (db.get(Company, user.company_id).settings or {}) if user else {}
+    # Only the flagged public tenant; admin additionally needs the demo lock.
+    if not user or not flags.get("email_disabled") or (as_ == "admin" and not flags.get("demo_locked")):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo not available")
+    log_security_event(db, action="auth.demo_login", company_id=user.company_id,
+                       actor_user_id=user.id, ip_address=_client_ip(request))
+    db.commit()
+    roles = [ur.role.slug for ur in user.user_roles if ur.role]
+    response = RedirectResponse(settings.app_url.rstrip("/") + "/", status_code=status.HTTP_303_SEE_OTHER)
+    set_auth_cookies(response, create_access_token(str(user.id), user.company_id, roles, user.token_version),
+                     create_refresh_token(str(user.id), user.company_id, roles, user.token_version))
+    return response
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { USE_AUTH_COOKIES, isAuthenticated } from "../lib/auth";
+import { API_BASE } from "../lib/api";
 import { AppLayout } from "../layouts/AppLayout";
 import { AdminPage } from "../pages/AdminPage";
 import { DataPage } from "../pages/DataPage";
@@ -60,6 +62,14 @@ export function LoginRoute() {
   return <LoginPage />;
 }
 
+/** One-click public demo: the API sets the session cookies and redirects back to "/". */
+function DemoRoute() {
+  useEffect(() => {
+    window.location.replace(`${API_BASE}/api/v1/auth/demo${window.location.search}`);
+  }, []);
+  return <LoadingScreen />;
+}
+
 /** Redirect unknown paths based on session. */
 function CatchAllRoute() {
   const { user, loading } = useAuth();
@@ -91,6 +101,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginRoute />} />
+      <Route path="/demo" element={<DemoRoute />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/approve/:token" element={<PublicApprovePage />} />
