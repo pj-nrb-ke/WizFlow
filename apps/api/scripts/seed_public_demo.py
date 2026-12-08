@@ -23,7 +23,7 @@ notifications.send_email_notification = lambda *a, **k: None
 import scripts.seed as seed
 
 # Deliberately public: shown on the WIZAG Demo Centre card.
-PUBLIC_PW = os.environ.get("DEMO_PW", "WizFlowDemo#2026")
+PUBLIC_PW = os.environ.get("DEMO_PW") or "WizFlowDemo#2026"  # empty DEMO_PW (missing file) → default
 DEMO_SETTINGS = {"email_disabled": True, "demo_locked": True}
 seed.COMPANY_NAME = "Demo Company Ltd"
 from sqlalchemy import event
