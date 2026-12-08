@@ -26,7 +26,7 @@ from app.db.models import (
     WorkflowSchedule,
 )
 from app.db.session import get_db
-from app.services.brevo_mail import send_form_invitation_email
+from app.services.brevo_mail import email_disabled, send_form_invitation_email
 
 router = APIRouter(tags=["Form Sending"])
 
@@ -75,6 +75,8 @@ def send_form_now(
     sent = 0
     skipped = 0
 
+    if email_disabled(db, user.company_id):
+        body.user_ids = []
     for uid_str in body.user_ids:
         try:
             uid = uuid.UUID(uid_str)

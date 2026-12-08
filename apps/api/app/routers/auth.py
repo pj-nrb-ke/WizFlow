@@ -41,7 +41,7 @@ from app.schemas.auth import (
     UserProfile,
 )
 from app.schemas.phase1 import CompanyBranding, NotificationPreferences
-from app.services.brevo_mail import send_password_reset_email
+from app.services.brevo_mail import email_disabled, send_password_reset_email
 from app.services.company_settings import branding_from_settings, user_notification_preferences
 from app.services.security_audit import log_security_event, recent_failed_logins
 
@@ -357,7 +357,8 @@ def forgot_password(
     db.commit()
 
     reset_url = f"{settings.app_url}/reset-password?token={raw}"
-    send_password_reset_email(to_email=user.email, full_name=user.full_name, reset_url=reset_url)
+    if not email_disabled(db, user.company_id):
+        send_password_reset_email(to_email=user.email, full_name=user.full_name, reset_url=reset_url)
     return generic
 
 

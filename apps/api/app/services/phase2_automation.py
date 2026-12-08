@@ -24,7 +24,7 @@ from app.db.models import (
 from app.schemas.phase2 import AutomationRunOut
 from app.services import analytics as analytics_service
 from app.services.assignees import _users_for_role
-from app.services.brevo_mail import send_form_invitation_email, send_plain_email
+from app.services.brevo_mail import email_disabled, send_form_invitation_email, send_plain_email
 from app.services.approval_notify import notify_approvers_for_step
 from app.services.events import record_event
 from app.services.instance_engine import advance_automated_step, advance_timer_step, submit_request
@@ -308,7 +308,7 @@ def process_report_subscriptions(db: Session, *, company_id: UUID | None = None)
         if not _frequency_due(sub.last_sent_at, sub.frequency, now):
             continue
         user = db.get(User, sub.user_id)
-        if not user or not user.email:
+        if not user or not user.email or email_disabled(db, sub.company_id):
             continue
         body = _build_report_body(db, sub)
         try:
@@ -333,6 +333,8 @@ def _send_form_schedule(db: Session, sched: WorkflowSchedule, defn: WorkflowDefi
     form_url = f"{_settings.app_url}/submit?wf={defn.id}"
 
     sent = 0
+    if email_disabled(db, sched.company_id):
+        return 0
     for uid_str in (sched.recipient_user_ids or []):
         try:
             import uuid as _uuid

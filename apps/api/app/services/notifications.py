@@ -27,6 +27,10 @@ def notify_users(
     send_push: bool = True,
     push_actionable: bool | None = None,
 ) -> None:
+    if send_email:
+        from app.services.brevo_mail import email_disabled
+
+        send_email = not email_disabled(db, company_id)
     for uid in user_ids:
         db.add(
             Notification(

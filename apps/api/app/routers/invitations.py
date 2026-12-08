@@ -20,7 +20,7 @@ from app.db.models import Company, Role, User, UserInvite, UserRole
 from app.db.session import get_db
 from app.routers.admin import _user_out
 from app.schemas.org import UserOut
-from app.services.brevo_mail import send_invite_email
+from app.services.brevo_mail import email_disabled, send_invite_email
 
 router = APIRouter(tags=["Invitations"])
 
@@ -136,12 +136,13 @@ def create_invitation(
     db.refresh(invite)
 
     invite_url = f"{settings.app_url}/invite/{token}"
-    send_invite_email(
-        to_email=email,
-        invited_by_name=current_user.full_name or current_user.email,
-        company_name=company_name,
-        invite_url=invite_url,
-    )
+    if not email_disabled(db, current_user.company_id):
+        send_invite_email(
+            to_email=email,
+            invited_by_name=current_user.full_name or current_user.email,
+            company_name=company_name,
+            invite_url=invite_url,
+        )
 
     return _to_out(invite)
 
@@ -190,12 +191,13 @@ def resend_invitation(
     db.refresh(invite)
 
     invite_url = f"{settings.app_url}/invite/{token}"
-    send_invite_email(
-        to_email=invite.email,
-        invited_by_name=invite.invited_by_name,
-        company_name=invite.company_name,
-        invite_url=invite_url,
-    )
+    if not email_disabled(db, current_user.company_id):
+        send_invite_email(
+            to_email=invite.email,
+            invited_by_name=invite.invited_by_name,
+            company_name=invite.company_name,
+            invite_url=invite_url,
+        )
 
     return _to_out(invite)
 

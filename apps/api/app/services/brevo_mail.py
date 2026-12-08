@@ -17,6 +17,14 @@ logger = logging.getLogger("wizflow.brevo_mail")
 BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
 
+def email_disabled(db, company_id) -> bool:
+    """True when the company's settings opt out of all outgoing email (e.g. the public demo tenant)."""
+    from app.db.models import Company
+
+    company = db.get(Company, company_id) if company_id else None
+    return bool(company and (company.settings or {}).get("email_disabled"))
+
+
 def _mail_settings() -> dict[str, str]:
     secrets = load_brevo_secrets()
     return {

@@ -20,7 +20,7 @@ from app.core.deps import CurrentUser, require_company, require_permission
 from app.core.security import hash_password
 from app.db.models import Company, GuestAttachment, GuestSubmission, PublicFormToken, Role, User, UserRole, WorkflowDefinition
 from app.db.session import get_db
-from app.services.brevo_mail import send_welcome_email, send_rejection_email
+from app.services.brevo_mail import email_disabled, send_welcome_email, send_rejection_email
 
 router = APIRouter(tags=["Guest Submissions"])
 
@@ -283,13 +283,14 @@ def accept_guest_submission(
     sub.reviewed_at = datetime.now(timezone.utc)
     db.commit()
 
-    send_welcome_email(
-        to_email=email,
-        full_name=full_name,
-        company_name=company_name,
-        temp_password=temp_password,
-        login_url=f"{settings.app_url}/login",
-    )
+    if not email_disabled(db, user.company_id):
+        send_welcome_email(
+            to_email=email,
+            full_name=full_name,
+            company_name=company_name,
+            temp_password=temp_password,
+            login_url=f"{settings.app_url}/login",
+        )
 
     return {"message": "Account created and welcome email sent.", "user_id": str(new_user.id)}
 
@@ -326,12 +327,13 @@ def reject_guest_submission(
     sub.review_note = body.reason.strip()[:2000] if body.reason else None
     db.commit()
 
-    send_rejection_email(
-        to_email=sub.guest_email,
-        full_name=sub.guest_name,
-        company_name=company_name,
-        reason=body.reason.strip() if body.reason else "",
-    )
+    if not email_disabled(db, user.company_id):
+        send_rejection_email(
+            to_email=sub.guest_email,
+            full_name=sub.guest_name,
+            company_name=company_name,
+            reason=body.reason.strip() if body.reason else "",
+        )
 
     return {"message": "Submission rejected and applicant notified."}
 

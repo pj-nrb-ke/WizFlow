@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Company, User, WorkflowDefinition, WorkflowInstance
 from app.services import approval_tokens
-from app.services.brevo_mail import send_approval_email
+from app.services.brevo_mail import email_disabled, send_approval_email
 from app.services.company_settings import branding_from_settings
 from app.services.notifications import notify_users
 
@@ -53,6 +53,8 @@ def notify_approvers_for_step(
     company = db.get(Company, instance.company_id)
     branding = branding_from_settings(company.settings if company else None)
     client_name = company.name if company else None
+    if email_disabled(db, instance.company_id):
+        return
 
     for uid in user_ids:
         user = db.get(User, uid)
@@ -147,6 +149,8 @@ def notify_originator_decision(
     view_url = f"{app_url}/requests/{instance.id}"
     company = db.get(Company, instance.company_id)
     branding = branding_from_settings(company.settings if company else None)
+    if email_disabled(db, instance.company_id):
+        return
     send_request_status_email(
         to_email=originator.email,
         to_name=originator.full_name,
