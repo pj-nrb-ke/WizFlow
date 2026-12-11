@@ -10,6 +10,19 @@ export class ApiError extends Error {
   }
 }
 
+let refreshing: Promise<boolean> | null = null;
+
+/** fetch with cookies; on 401 renew the session once via the refresh cookie and retry. */
+async function authFetch(path: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(`${API_BASE}${path}`, { ...init, credentials: "include" });
+  if (res.status !== 401 || path.startsWith("/api/v1/auth/")) return res;
+  refreshing ??= fetch(`${API_BASE}/api/v1/auth/refresh`, { method: "POST", credentials: "include" })
+    .then((r) => r.ok)
+    .catch(() => false)
+    .finally(() => { refreshing = null; });
+  return (await refreshing) ? fetch(`${API_BASE}${path}`, { ...init, credentials: "include" }) : res;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -21,11 +34,7 @@ export async function apiFetch<T>(
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: "include",
-  });
+  const res = await authFetch(path, { ...options, headers });
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -49,12 +58,7 @@ export async function apiUpload<T>(
   form.append("file", file);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers,
-    body: form,
-    credentials: "include",
-  });
+  const res = await authFetch(path, { method: "POST", headers, body: form });
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -458,7 +462,7 @@ export async function apiDownload(
 ): Promise<void> {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API_BASE}${path}`, { headers, credentials: "include" });
+  const res = await authFetch(path, { headers });
   if (!res.ok) {
     let detail = res.statusText;
     try {
